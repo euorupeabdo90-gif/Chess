@@ -36,8 +36,8 @@ if(m.k){if(m.tj==6){b[m.ti][7]=b[m.ti][5];b[m.ti][5]=null}else{b[m.ti][0]=b[m.ti
 S.c=u.c;S.ep=u.ep;S.k.w=u.kw;S.k.b=u.kb;S.t=opp(S.t)}
 function legal(){var t=S.t,o=opp(t);return gen(t).filter(function(m){make(m);var ok=!att(S.k[t][0],S.k[t][1],o);unmake();return ok})}
 g.moves=function(o){var r=legal();if(o&&o.square){var i=8-o.square[1],j=o.square.charCodeAt(0)-97;r=r.filter(function(m){return m.fi==i&&m.fj==j})}return r.map(function(m){return{from:sn(m.fi,m.fj),to:sn(m.ti,m.tj),captured:m.cap?m.cap.type:undefined,raw:m}})};
-g.move=function(x){var m=x.raw;if(!m){var r=legal();for(var k=0;k<r.length;k++)if(sn(r[k].fi,r[k].fj)==x.from&&sn(r[k].ti,r[k].tj)==x.to){m=r[k];break}}if(!m)return null;make(m);var h={from:sn(m.fi,m.fj),to:sn(m.ti,m.tj)};S.h.push(h);return h};
-g.undo=function(){if(S.st.length){unmake();S.h.pop()}};
+g.move=function(x){var m=x.raw||(x.fi!==undefined?x:null);if(!m){var r=legal();for(var k=0;k<r.length;k++)if(sn(r[k].fi,r[k].fj)==x.from&&sn(r[k].ti,r[k].tj)==x.to){m=r[k];break}}if(!m)return null;make(m);var h={from:sn(m.fi,m.fj),to:sn(m.ti,m.tj)};S.h.push(h);return h};
+g.rm=legal;g.nul=function(){(S.nl=S.nl||[]).push(S.ep);S.ep=null;S.t=opp(S.t)};g.unul=function(){S.t=opp(S.t);S.ep=S.nl.pop()};g.np=function(){var t=S.t,i,j,p;for(i=0;i<8;i++)for(j=0;j<8;j++){p=S.b[i][j];if(p&&p.color==t&&p.type!='p'&&p.type!='k')return true}return false};g.undo=function(){if(S.st.length){unmake();S.h.pop()}};
 g.turn=function(){return S.t};g.board=function(){return S.b};
 g.get=function(n){return S.b[8-n[1]][n.charCodeAt(0)-97]};
 g.history=function(){return S.h.slice()};g.reset=init;
@@ -84,7 +84,7 @@ button.main{background:var(--acc);color:#fff;border-color:var(--acc);font-weight
 <div id="play">
 <div class="row">
 <select id="color"><option value="w">أنا الأبيض</option><option value="b">أنا الأسود</option></select>
-<select id="lvl"><option value="1">مبتدئ</option><option value="2">متوسط</option><option value="3">قوي</option><option value="4" selected>قوي جداً</option><option value="5">ماستر</option></select>
+<select id="mode"><option value="help">مساعد</option><option value="bot">العب ضد البوت</option></select><select id="elo" hidden></select><select id="lvl"><option value="1">مبتدئ</option><option value="2">متوسط</option><option value="3">قوي</option><option value="4" selected>قوي جداً</option><option value="5">ماستر</option></select>
 </div>
 <div id="board"></div>
 <div class="row">
@@ -123,10 +123,10 @@ function draw(){
 function tap(n){
  if(sel){
   var m=g.move({from:sel,to:n,promotion:"q"});
-  if(m){sel=null;hint=null;status();draw();return}
+  if(m){sel=null;hint=null;status();draw();botMove();return}
  }
  var p=g.get(n);
- sel=(p&&p.color===g.turn())?n:null;draw();
+ sel=(p&&p.color===g.turn()&&(!botOn()||p.color===me()))?n:null;draw();
 }
 function status(){
  if(g.in_checkmate())M.textContent="كش مات! فاز "+(g.turn()==="w"?"الأسود":"الأبيض");
@@ -158,28 +158,29 @@ else if(p.type=='r'){if(w?i==1:i==6)v+=15}
 else if(p.type=='k'){if(eg)v+=cd*12;else{v+=(w?i==7:i==0)?10:-30;v+=(j<=2||j>=6)?30:-cd*8}}
 s+=w?v:-v}
 return (g.turn()=='w'?1:-1)*s}
-function ord(ms){ms.forEach(function(m){var r=m.raw;m.o=(r.cap?10*V[r.cap.type]-V[r.p.type]/10:0)+(r.pr?800:0)});ms.sort(function(x,y){return y.o-x.o})}
+function ord(ms){ms.forEach(function(m){var r=m.raw||m;m.o=(r.cap?10*V[r.cap.type]-V[r.p.type]/10:0)+(r.pr?800:0)});ms.sort(function(x,y){return y.o-x.o})}
 function q(a,b,qd){var st=ev2();if(st>=b)return b;if(st>a)a=st;if(qd>6)return a;
-var ms=g.moves().filter(function(m){return m.raw.cap||m.raw.pr});ord(ms);
+var ms=g.rm().filter(function(m){return m.cap||m.pr});ord(ms);
 for(var k=0;k<ms.length;k++){g.move(ms[k]);var s=-q(-b,-a,qd+1);g.undo();if(s>=b)return b;if(s>a)a=s}
 return a}
 function nn(d,a,b,pl){if(stop)return 0;
 if((++NC&255)==0&&TL&&Date.now()>TL){stop=true;return 0}
 var chk=g.in_check();if(chk&&pl<10)d++;
 if(d<=0)return q(a,b,0);
-var ms=g.moves();if(!ms.length)return chk?-30000+pl:0;
+if(d>=3&&!chk&&pl>0&&b<20000&&g.np()){g.nul();var ns=-nn(d-3,-b,-b+1,pl+1);g.unul();if(stop)return 0;if(ns>=b)return b}
+var ms=g.rm();if(!ms.length)return chk?-30000+pl:0;
 ord(ms);
-for(var k=0;k<ms.length;k++){g.move(ms[k]);var s=-nn(d-1,-b,-a,pl+1);g.undo();if(stop)return 0;if(s>a){a=s;if(a>=b)break}}
+for(var k=0;k<ms.length;k++){var mm=ms[k],rd=(k>=3&&d>=3&&!chk&&!(mm.cap||(mm.raw&&mm.raw.cap))&&!mm.pr)?1:0;g.move(mm);var s;if(rd){s=-nn(d-1-rd,-a-1,-a,pl+1);if(s>a&&!stop)s=-nn(d-1,-b,-a,pl+1)}else s=-nn(d-1,-b,-a,pl+1);g.undo();if(stop)return 0;if(s>a){a=s;if(a>=b)break}}
 return a}
-function suggest(){
+function suggest(cfgIn){
 var L=+document.getElementById('lvl').value,ms=g.moves();if(!ms.length)return null;
-var C={1:[1,0,150],2:[2,0,25],3:[3,0,0],4:[9,1500,0],5:[12,4000,0]}[L];
+var C=cfgIn||{1:[1,0,8],2:[2,0,8],3:[3,300,0],4:[12,120,0],5:[12,180,0],6:[12,250,0],7:[12,350,0],8:[12,450,0],9:[12,570,0],10:[12,700,0],11:[14,1500,0],12:[14,2500,0],13:[14,4000,0],14:[14,6000,0],15:[14,10000,0]}[L];
 ord(ms);TL=0;stop=false;var best=ms[0],bs=-1e9;
 if(!C[1]){ms.forEach(function(m){g.move(m);var s=-nn(C[0]-1,-1e6,1e6,1)+Math.random()*C[2];g.undo();if(s>bs){bs=s;best=m}});return best}
 TL=Date.now()+C[1];
 for(var d=1;d<=C[0];d++){var a=-1e6,cb=null;
 for(var k=0;k<ms.length;k++){var m=ms[k];g.move(m);var s=-nn(d-1,-1e6,-a,1);g.undo();if(stop)break;m.o=s;if(!cb||s>a){a=s;cb=m}}
-if(stop)break;best=cb;ms.sort(function(x,y){return y.o-x.o});if(a>29000)break}
+if(stop)break;best=cb;DR=d;ms.sort(function(x,y){return y.o-x.o});if(a>29000)break}
 return best}/*END*/
 function suggestOld(){
  var L=+document.getElementById("lvl").value,ms=g.moves({verbose:true});
@@ -195,13 +196,23 @@ document.getElementById("sug").onclick=function(){
   M.textContent="العب: "+g.san(m)+" ("+m.from+" ← "+m.to+")";draw()},30);
 };
 document.getElementById("undo").onclick=function(){g.undo();sel=null;hint=null;status();draw()};
-document.getElementById("new").onclick=function(){g.reset();sel=null;hint=null;M.textContent="لعبة جديدة";draw()};
+document.getElementById("new").onclick=function(){g.reset();sel=null;hint=null;setTimeout(botMove,50);M.textContent="لعبة جديدة";draw()};
 document.getElementById("color").onchange=function(){draw();eDraw()};
 var EB,pk=null;
 function eInit(std){var t=new Chess();EB=t.board().map(function(r){return r.map(function(p){return std&&p?{type:p.type,color:p.color}:null})})}
 function eDraw(){var E=document.getElementById('eb');E.innerHTML='';for(var a=0;a<8;a++)for(var c=0;c<8;c++){var i=flip()?7-a:a,j=flip()?7-c:c,p=EB[i][j],d=document.createElement('div');d.className='sq '+((i+j)%2?'d':'l');if(p){d.textContent=G[p.type];d.classList.add(p.color=='w'?'w':'b')}
 d.onclick=(function(i,j){return function(){var em=document.getElementById('emsg');if(pk==null){em.textContent='اختر قطعة من الأسفل أول';return}em.textContent='';EB[i][j]=(pk=='x')?null:{type:pk[1],color:pk[0]};eDraw()}})(i,j);E.appendChild(d)}}
 function pDraw(){var P=document.getElementById('pal');P.innerHTML='';['wk','wq','wr','wb','wn','wp','x','bk','bq','br','bb','bn','bp'].forEach(function(k){var d=document.createElement('div');d.className='pc'+(k==='x'?'':(k[0]=='w'?' w':' b'))+(pk===k?' on':'');d.textContent=k==='x'?'✕':G[k[1]];d.onclick=function(){pk=k;pDraw()};P.appendChild(d)})}
+var EL=[[1,0,1e5],[1,0,400],[1,0,250],[1,0,120],[2,0,150],[2,0,60],[2,0,20],[3,0,30],[3,0,0],[9,150,0],[9,300,0],[9,500,0],[10,700,0]];
+(function(){var s=document.getElementById('elo');for(var e=0;e<=3000;e+=250){var o=document.createElement('option');o.value=e/250;o.textContent='مستوى '+e;s.appendChild(o)}s.value=6})();
+function botOn(){return document.getElementById('mode').value=='bot'}
+function me(){return document.getElementById('color').value}
+function botMove(){if(!botOn()||g.game_over()||g.turn()==me())return;M.textContent='البوت يفكر...';setTimeout(function(){var m=suggest(EL[+document.getElementById('elo').value]);if(m)g.move(m);sel=null;hint=null;status();draw()},20)}
+function newG(){g.reset();sel=null;hint=null;draw();status();setTimeout(botMove,50)}
+document.getElementById('mode').onchange=function(){var b=botOn();document.getElementById('elo').hidden=!b;document.getElementById('lvl').hidden=b;document.getElementById('sug').hidden=b;newG()};
+document.getElementById('elo').onchange=newG;
+document.getElementById('color').addEventListener('change',function(){if(botOn())newG()});
+(function(){var s=document.getElementById('lvl');s.innerHTML='';for(var i=1;i<=15;i++){var o=document.createElement('option');o.value=i;o.textContent='مستوى '+i;s.appendChild(o)}s.value=7})();
 function tab(n){document.getElementById('play').hidden=n!=1;document.getElementById('ed').hidden=n!=2;document.getElementById('t1').className=n==1?'on':'';document.getElementById('t2').className=n==2?'on':'';if(n==2){eDraw();pDraw()}}
 document.getElementById('t1').onclick=function(){tab(1)};document.getElementById('t2').onclick=function(){tab(2)};
 document.getElementById('clr').onclick=function(){eInit(0);eDraw()};document.getElementById('std').onclick=function(){eInit(1);eDraw()};
