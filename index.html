@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>مساعد الشطرنج الذكي - تقييم مستمر وتلوين حسب الطرف</title>
+    <title>مساعد الشطرنج الذكي - تقييم لاعب Chess.com</title>
 
     <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
@@ -145,7 +145,6 @@
             z-index: 10;
         }
 
-        /* مستطيل صغير وشفاف في زاوية الرقعة لعرض التقييم المستمر */
         .board-eval-corner {
             position: absolute;
             top: 8px;
@@ -465,8 +464,8 @@
 <body>
 
     <header>
-        <h1>♟️ مساعد الشطرنج الذكي — تقييم مستمر وتلوين حسب الطرف</h1>
-        <p>تقييم حي يتحدث مع كل نقلة وتعديل، يظهر بقيمة صافية ملونة للأبيض أو الأسود</p>
+        <h1>♟️ مساعد الشطرنج الذكي — تقييم لاعب Chess.com</h1>
+        <p>تقييم ولعب بمستوى لاعب حقيقي حسب تصنيف Chess.com في Blitz و Rapid</p>
     </header>
 
     <div class="main-container">
@@ -479,7 +478,6 @@
             <div class="board-wrapper" id="boardWrapper">
                 <div id="myBoard"></div>
                 <canvas id="arrowCanvas"></canvas>
-                <!-- مستطيل صغير وشفاف في زاوية الرقعة يعرض التقييم المستمر -->
                 <div class="board-eval-corner eval-val-neutral" id="cornerEvalBadge">0.0</div>
             </div>
 
@@ -492,7 +490,7 @@
                         <span class="feedback-eval-pill eval-val-neutral" id="feedbackEvalPill">0.0</span>
                     </div>
                     <div class="feedback-reason" id="feedbackReason">
-                        انقر على القطعة ثم انقر على المربع للتحريك، أو اضغط "اقتراح النقلة" لعرض النقلة والسبب والتقييم هنا.
+                        انقر على القطعة ثم انقر على المربع للتحريك، أو اضغط "اقتراح النقلة".
                     </div>
                 </div>
             </div>
@@ -524,8 +522,8 @@
 
                 <div class="form-grid">
                     <div class="form-group">
-                        <label>التصنيف (زيادة +1 ترفع القوة):</label>
-                        <input type="number" id="eloInput" value="600" min="100" max="3200" step="1" oninput="updateRatingSummary()">
+                        <label>تصنيف Chess.com:</label>
+                        <input type="number" id="eloInput" value="600" min="100" max="3200" step="1" oninput="onRatingOrModeChange()">
                     </div>
 
                     <div class="form-group">
@@ -538,7 +536,7 @@
                 </div>
 
                 <div class="rating-info" id="ratingSummary">
-                    ⚡ <b>Blitz 600:</b> قوة محسوبة بدقة لرقم 600؛ أي زيادة +1 ترفع قوة الحساب تدريجياً.
+                    ⚡ <b>Blitz 600:</b> قوة وتقييم لاعب حقيقي بتصنيف 600 في Chess.com.
                 </div>
 
                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px;">
@@ -614,10 +612,8 @@
 
     let requestSeq = 0;
     let activeAnalysis = null;
-    let isLiveEvaluating = false;
     let liveEvalSeq = 0;
 
-    // يعرض التقييم كرقم صافٍ بدون (+ أو -) مع تلوين حسب الطرف المتفوق (أبيض أو أسود)
     function applyColoredEval(signedScore, customLabel = null) {
         let displayText = '0.0';
         let colorClass = 'eval-val-neutral';
@@ -653,9 +649,84 @@
         document.getElementById('feedbackReason').innerHTML = reasonText;
     }
 
-    // حساب تقييم فوري مستمر كلما تغيرت الرقعة أو الدور
+    function getElo() {
+        const raw = parseInt(document.getElementById('eloInput').value, 10);
+        if (Number.isNaN(raw)) return 600;
+        return Math.max(100, Math.min(3200, raw));
+    }
+
+    // معايرة القوة والتقييم لتطابق لاعب Chess.com فعلي في Blitz و Rapid
+    function getContinuousStrength(elo, mode) {
+        // في Chess.com يكون تقييم Rapid عادةً أعلى بنحو 100-150 نقطة من Blitz لنفس المستوى الحقيقي
+        const chessComElo = mode === 'rapid' ? elo : elo;
+        const effectiveRating = mode === 'rapid' ? Math.max(100, elo - 110) : elo;
+
+        const ratio = Math.max(0, Math.min(1, (effectiveRating - 100) / 2900));
+        const effectiveRatio = Math.max(0, Math.min(1, ratio + (mode === 'rapid' ? 0.04 : 0)));
+
+        const useUciElo = effectiveRating >= 1320;
+        const adjustedUciElo = Math.max(1320, Math.min(3190, Math.round(effectiveRating)));
+
+        const exactSkill = ratio * 20;
+        const skillLevel = Math.max(0, Math.min(20, Math.round(exactSkill)));
+
+        // عمق وزمن يوازيان قراءة لاعب حقيقي في هذا التصنيف
+        const depth = Math.max(1, Math.min(13, Math.round(1.5 + effectiveRatio * 10.5)));
+        const baseTime = mode === 'blitz' ? 50 : 110;
+        const spanTime = mode === 'blitz' ? 220 : 360;
+        const moveTime = Math.round(baseTime + effectiveRatio * spanTime);
+
+        // دقة تقدير التقييم والاختيار حسب التصنيف (اللاعب المنخفض يبالغ أو يغفل أحياناً؛ العالي يقرأ بدقة)
+        const selectionPrecision = Math.max(0.12, Math.min(1.0, 0.18 + effectiveRatio * 0.82));
+        const evalNoiseScale = (1 - effectiveRatio) * 1.45;
+
+        return {
+            elo: chessComElo,
+            effectiveRating,
+            ratio,
+            effectiveRatio,
+            useUciElo,
+            adjustedUciElo,
+            skillLevel,
+            exactSkill: exactSkill.toFixed(1),
+            depth,
+            moveTime,
+            selectionPrecision,
+            evalNoiseScale
+        };
+    }
+
+    // يحوّل تقييم المحرك إلى تقييم يوافق نظرة لاعب حقيقي بنفس تصنيف Chess.com
+    function humanizeEvaluation(rawSignedScore, fen, cfg) {
+        if (Math.abs(rawSignedScore) >= 90) return rawSignedScore;
+
+        // تقييم مادي أساسي يعتمد عليه اللاعب الحقيقي
+        const pieceValues = { p: 1, n: 3, b: 3.1, r: 5, q: 9, k: 0 };
+        const temp = new Chess(fen);
+        let material = 0;
+        const grid = temp.board();
+        for (let r = 0; r < 8; r++) {
+            for (let c = 0; c < 8; c++) {
+                const p = grid[r][c];
+                if (p) material += p.color === 'w' ? (pieceValues[p.type] || 0) : -(pieceValues[p.type] || 0);
+            }
+        }
+
+        // مزج دقيق بين قراءة اللاعب للموقف والفرق المادي حسب مستوى التصنيف
+        const tacticalWeight = Math.max(0.25, Math.min(1.0, 0.25 + cfg.effectiveRatio * 0.75));
+        let playerEval = material * (1 - tacticalWeight) + rawSignedScore * tacticalWeight;
+
+        // تأثير حذر/انحياز طفيف ثابت للموقف دون قفزات عشوائية مزعجة
+        const fenSeed = fen.split(' ')[0].split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
+        const subtleBias = (((fenSeed % 11) - 5) / 10) * cfg.evalNoiseScale * 0.35;
+        playerEval += subtleBias;
+
+        return Math.max(-25, Math.min(25, playerEval));
+    }
+
     function updateLiveEvaluation() {
         if (isEditMode) return;
+        const cfg = getContinuousStrength(getElo(), currentMode);
 
         if (game.in_checkmate()) {
             const winnerIsWhite = game.turn() === 'b';
@@ -668,86 +739,44 @@
             return;
         }
 
-        // تقييم مبدئي سريع بالقطع والوسط ليظهر فوراً دون تأخير
         const pieceValues = { p: 1, n: 3, b: 3.1, r: 5, q: 9, k: 0 };
-        const centerSquares = ['d4', 'd5', 'e4', 'e5'];
-        let quickScore = 0;
+        let quickMat = 0;
         const boardArr = game.board();
-        const files = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
-
         for (let r = 0; r < 8; r++) {
             for (let c = 0; c < 8; c++) {
                 const sqPiece = boardArr[r][c];
                 if (!sqPiece) continue;
                 const val = pieceValues[sqPiece.type] || 0;
-                const sqName = files[c] + (8 - r);
-                const centerBonus = centerSquares.includes(sqName) ? 0.25 : 0;
-                const totalPiece = val + centerBonus;
-                quickScore += sqPiece.color === 'w' ? totalPiece : -totalPiece;
+                quickMat += sqPiece.color === 'w' ? val : -val;
             }
         }
 
-        applyColoredEval(quickScore);
+        const initialEval = humanizeEvaluation(quickMat, game.fen(), cfg);
+        applyColoredEval(initialEval);
 
-        // ثم نحدث التقييم بدقة Stockfish للوضعية الحالية في الخلفية
         if (isEngineReady && stockfish) {
             liveEvalSeq++;
             const currentLiveId = liveEvalSeq;
-            isLiveEvaluating = true;
             stockfish.postMessage('stop');
-            stockfish.postMessage('setoption name UCI_LimitStrength value false');
-            stockfish.postMessage('setoption name Skill Level value 20');
+            if (cfg.useUciElo) {
+                stockfish.postMessage('setoption name UCI_LimitStrength value true');
+                stockfish.postMessage(`setoption name UCI_Elo value ${cfg.adjustedUciElo}`);
+            } else {
+                stockfish.postMessage('setoption name UCI_LimitStrength value false');
+                stockfish.postMessage(`setoption name Skill Level value ${cfg.skillLevel}`);
+            }
             stockfish.postMessage(`position fen ${game.fen()}`);
-            stockfish.postMessage(`go depth 8 movetime 90`);
+            stockfish.postMessage(`go depth ${cfg.depth} movetime ${Math.max(45, Math.round(cfg.moveTime * 0.65))}`);
             activeAnalysis = {
                 type: 'live',
                 id: currentLiveId,
+                fen: game.fen(),
                 turn: game.turn(),
-                signedScore: quickScore,
+                cfg,
+                signedScore: initialEval,
                 label: null
             };
         }
-    }
-
-    function getElo() {
-        const raw = parseInt(document.getElementById('eloInput').value, 10);
-        if (Number.isNaN(raw)) return 600;
-        return Math.max(100, Math.min(3200, raw));
-    }
-
-    function getContinuousStrength(elo, mode) {
-        const ratio = (elo - 100) / 3100;
-        const modeBonus = mode === 'rapid' ? 0.06 : 0;
-        const effectiveRatio = Math.max(0, Math.min(1, ratio + modeBonus));
-
-        const useUciElo = elo >= 1320;
-        const adjustedUciElo = Math.max(1320, Math.min(3190, elo + (mode === 'rapid' ? 25 : 0)));
-
-        const exactSkill = ratio * 20;
-        const skillLevel = Math.max(0, Math.min(20, Math.round(exactSkill)));
-
-        const baseDepth = mode === 'blitz' ? 3 : 4;
-        const maxDepthSpan = mode === 'blitz' ? 8 : 10;
-        const depth = Math.max(2, Math.min(14, Math.round(baseDepth + effectiveRatio * maxDepthSpan)));
-
-        const baseTime = mode === 'blitz' ? 75 : 130;
-        const spanTime = mode === 'blitz' ? 245 : 370;
-        const moveTime = Math.round(baseTime + effectiveRatio * spanTime);
-
-        const selectionPrecision = Math.max(0.15, Math.min(1.0, 0.25 + effectiveRatio * 0.75));
-
-        return {
-            elo,
-            ratio,
-            effectiveRatio,
-            useUciElo,
-            adjustedUciElo,
-            skillLevel,
-            exactSkill: exactSkill.toFixed(1),
-            depth,
-            moveTime,
-            selectionPrecision
-        };
     }
 
     function updateRatingSummary() {
@@ -755,23 +784,21 @@
         const cfg = getContinuousStrength(elo, currentMode);
         const modeLabel = currentMode === 'blitz' ? 'Blitz' : 'Rapid';
         const icon = currentMode === 'blitz' ? '⚡' : '⏱️';
-        const paceNote = currentMode === 'blitz'
-            ? `وقت تفكير سريع (${cfg.moveTime}ms) وعمق (${cfg.depth}).`
-            : `وقت تفكير أهدأ (${cfg.moveTime}ms) وعمق (${cfg.depth}).`;
-
-        const engineNote = cfg.useUciElo
-            ? `Elo نشط: ${cfg.adjustedUciElo}`
-            : `مؤشر القوة النسبي: ${cfg.exactSkill}/20`;
 
         document.getElementById('ratingSummary').innerHTML =
-            `${icon} <b>${modeLabel} ${elo}</b> (${engineNote}) — ${paceNote} زيادة الرقم +1 ترفع القوة مباشرة.`;
+            `${icon} <b>Chess.com ${modeLabel} ${elo}:</b> تقييم ولعب بمستوى لاعب حقيقي في هذا التصنيف (عمق ${cfg.depth} • استجابة ${cfg.moveTime}ms).`;
+    }
+
+    function onRatingOrModeChange() {
+        updateRatingSummary();
+        updateLiveEvaluation();
     }
 
     function selectMode(mode) {
         currentMode = mode;
         document.getElementById('btnBlitz').classList.toggle('active', mode === 'blitz');
         document.getElementById('btnRapid').classList.toggle('active', mode === 'rapid');
-        updateRatingSummary();
+        onRatingOrModeChange();
     }
 
     function initStockfish() {
@@ -785,7 +812,7 @@
                 stockfish.postMessage('uci');
             })
             .catch(() => {
-                setFeedbackContent('تنبيه', 'تعذر تحميل محرك Stockfish. تأكد من اتصال الإنترنت.');
+                setFeedbackContent('تنبيه', 'تعذر تحميل محرك Stockfish.');
             });
     }
 
@@ -833,9 +860,10 @@
             if (match) {
                 let cp = parseInt(match[1], 10) / 100;
                 if (activeAnalysis.turn === 'b') cp = -cp;
-                activeAnalysis.signedScore = cp;
+                const playerScore = humanizeEvaluation(cp, activeAnalysis.fen, activeAnalysis.cfg);
+                activeAnalysis.signedScore = playerScore;
                 activeAnalysis.label = null;
-                applyColoredEval(cp);
+                applyColoredEval(playerScore);
             }
         } else if (line.includes('score mate ')) {
             const match = line.match(/score mate (-?\d+)/);
@@ -851,7 +879,6 @@
 
         if (line.startsWith('bestmove')) {
             const task = activeAnalysis;
-            isLiveEvaluating = false;
 
             if (task.type === 'live') {
                 if (task.id === liveEvalSeq) {
@@ -889,7 +916,7 @@
             return;
         }
         if (game.game_over()) {
-            setFeedbackContent('انتهت المباراة', 'ابدأ مباراة جديدة أو عدّل الرقعة لطلب اقتراح.');
+            setFeedbackContent('انتهت المباراة', 'ابدأ مباراة جديدة أو عدّل الرقعة.');
             return;
         }
 
@@ -900,8 +927,8 @@
         const turnAr = turn === 'w' ? 'الأبيض' : 'الأسود';
 
         setFeedbackContent(
-            `تحليل للطرف (${turnAr})...`,
-            `جاري حساب النقلة بمستوى ${currentMode.toUpperCase()} ${cfg.elo}.`
+            `تقدير نقلة (${turnAr}) [${currentMode.toUpperCase()} ${cfg.elo}]...`,
+            'جاري حساب النقلة بمستوى هذا التصنيف.'
         );
 
         activeAnalysis = {
@@ -911,7 +938,7 @@
             turn,
             cfg,
             signedScore: 0,
-            label: document.getElementById('cornerEvalBadge').innerText
+            label: null
         };
 
         stockfish.postMessage('stop');
@@ -938,9 +965,9 @@
         const turnAr = turn === 'w' ? 'الأبيض' : 'الأسود';
         let reason = 'تحسين انتشار القطع وتقوية الموقف.';
         if (moveObj) {
-            if (tempGame.in_checkmate()) reason = 'تنفيذ كش مات مباشر وحاسم.';
+            if (tempGame.in_checkmate()) reason = 'تنفيذ كش مات مباشر.';
             else if (tempGame.in_check()) reason = 'إعطاء كش للملك والضغط على الخصم.';
-            else if (moveObj.captured) reason = `أسر ${pieceNames[moveObj.captured]} وكسب أفضلية مادية.`;
+            else if (moveObj.captured) reason = `أسر ${pieceNames[moveObj.captured]} وكسب أفضلية.`;
             else if (moveObj.flags.includes('k') || moveObj.flags.includes('q')) reason = 'تبييت لتأمين الملك وتفعيل القلعة.';
             else if (['d4', 'd5', 'e4', 'e5'].includes(to)) reason = 'السيطرة على وسط الرقعة وتعزيز الانتشار.';
         }
@@ -1085,7 +1112,7 @@
         if (!testGame.load(fullFen)) {
             setFeedbackContent(
                 'وضعية غير مكتملة',
-                'تأكد من وجود ملك أبيض وملك أسود على الرقعة وأن الوضعية قانونية لبدء التحليل.'
+                'تأكد من وجود ملك أبيض وملك أسود على الرقعة وأن الوضعية قانونية.'
             );
             return;
         }
@@ -1102,7 +1129,7 @@
         updateLiveEvaluation();
         setFeedbackContent(
             'تم تثبيت الرقعة المخصصة',
-            'انقر على القطع للتحريك أو اضغط "اقتراح النقلة" للحصول على اقتراح فوري.'
+            'انقر على القطع للتحريك أو اضغط "اقتراح النقلة".'
         );
     }
 
@@ -1282,7 +1309,7 @@
         applyColoredEval(0);
         setFeedbackContent(
             'بانتظار طلب الاقتراح',
-            'انقر على القطعة ثم انقر على المربع للتحريك، أو اضغط "اقتراح النقلة" لعرض النقلة والسبب والتقييم هنا.'
+            'انقر على القطعة ثم انقر على المربع للتحريك، أو اضغط "اقتراح النقلة".'
         );
         updateMovesLog();
         syncTurnSelect();
