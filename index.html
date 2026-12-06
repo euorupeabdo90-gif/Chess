@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>مساعد الشطرنج الذكي - النقل بالنقر وتقييم مباشر</title>
+    <title>مساعد الشطرنج الذكي - تقييم مستمر وتلوين حسب الطرف</title>
 
     <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
@@ -145,24 +145,38 @@
             z-index: 10;
         }
 
-        /* مستطيل صغير وشفاف في زاوية الرقعة لعرض التقييم */
+        /* مستطيل صغير وشفاف في زاوية الرقعة لعرض التقييم المستمر */
         .board-eval-corner {
             position: absolute;
             top: 8px;
             left: 8px;
             z-index: 15;
-            background: rgba(22, 21, 18, 0.52);
+            background: rgba(22, 21, 18, 0.56);
             backdrop-filter: blur(4px);
             -webkit-backdrop-filter: blur(4px);
-            border: 1px solid rgba(255, 255, 255, 0.18);
+            border: 1px solid rgba(255, 255, 255, 0.2);
             border-radius: 6px;
-            padding: 4px 9px;
+            padding: 4px 10px;
             font-family: monospace;
-            font-size: 0.82rem;
-            font-weight: 700;
-            color: rgba(255, 255, 255, 0.92);
+            font-size: 0.86rem;
+            font-weight: 800;
             pointer-events: none;
             user-select: none;
+            transition: color 0.2s ease, background 0.2s ease;
+        }
+
+        .eval-val-white {
+            color: #ffffff;
+        }
+
+        .eval-val-black {
+            color: #161512;
+            background: rgba(225, 223, 218, 0.88);
+            border-color: rgba(22, 21, 18, 0.35);
+        }
+
+        .eval-val-neutral {
+            color: #d6d4cf;
         }
 
         .under-board-actions {
@@ -173,7 +187,6 @@
             gap: 8px;
         }
 
-        /* بطاقة التقييم والسبب مباشرة تحت زر الاقتراح */
         .suggestion-feedback-box {
             width: 100%;
             background: rgba(54, 146, 231, 0.13);
@@ -202,11 +215,11 @@
         .feedback-eval-pill {
             background: rgba(27, 26, 23, 0.85);
             border: 1px solid rgba(255, 255, 255, 0.16);
-            padding: 2px 8px;
+            padding: 2px 9px;
             border-radius: 5px;
             font-family: monospace;
-            font-size: 0.84rem;
-            color: #ffffff;
+            font-size: 0.85rem;
+            font-weight: 800;
             white-space: nowrap;
         }
 
@@ -452,8 +465,8 @@
 <body>
 
     <header>
-        <h1>♟️ مساعد الشطرنج الذكي — النقل بالنقر وتقييم مباشر</h1>
-        <p>انقر على القطعة ثم انقر على المربع المطلوب دون سحب، مع عرض التقييم والسبب مباشرة</p>
+        <h1>♟️ مساعد الشطرنج الذكي — تقييم مستمر وتلوين حسب الطرف</h1>
+        <p>تقييم حي يتحدث مع كل نقلة وتعديل، يظهر بقيمة صافية ملونة للأبيض أو الأسود</p>
     </header>
 
     <div class="main-container">
@@ -466,18 +479,17 @@
             <div class="board-wrapper" id="boardWrapper">
                 <div id="myBoard"></div>
                 <canvas id="arrowCanvas"></canvas>
-                <!-- مستطيل صغير وشفاف في زاوية الرقعة -->
-                <div class="board-eval-corner" id="cornerEvalBadge">تقييم: 0.0</div>
+                <!-- مستطيل صغير وشفاف في زاوية الرقعة يعرض التقييم المستمر -->
+                <div class="board-eval-corner eval-val-neutral" id="cornerEvalBadge">0.0</div>
             </div>
 
-            <!-- زر الاقتراح وتقييم النقلة والسبب مباشرة تحته -->
             <div class="under-board-actions">
                 <button type="button" class="btn btn-coach" id="suggestBtn" onclick="suggestForCurrentTurn()">💡 اقتراح النقلة</button>
 
                 <div class="suggestion-feedback-box" id="suggestionFeedbackBox">
                     <div class="feedback-top-row">
                         <span class="feedback-move-title" id="feedbackMoveTitle">بانتظار طلب الاقتراح</span>
-                        <span class="feedback-eval-pill" id="feedbackEvalPill">التقييم: 0.0</span>
+                        <span class="feedback-eval-pill eval-val-neutral" id="feedbackEvalPill">0.0</span>
                     </div>
                     <div class="feedback-reason" id="feedbackReason">
                         انقر على القطعة ثم انقر على المربع للتحريك، أو اضغط "اقتراح النقلة" لعرض النقلة والسبب والتقييم هنا.
@@ -602,17 +614,98 @@
 
     let requestSeq = 0;
     let activeAnalysis = null;
+    let isLiveEvaluating = false;
+    let liveEvalSeq = 0;
 
-    function setEvalDisplay(evalStr) {
-        document.getElementById('cornerEvalBadge').innerText = `تقييم: ${evalStr}`;
-        document.getElementById('feedbackEvalPill').innerText = `التقييم: ${evalStr}`;
+    // يعرض التقييم كرقم صافٍ بدون (+ أو -) مع تلوين حسب الطرف المتفوق (أبيض أو أسود)
+    function applyColoredEval(signedScore, customLabel = null) {
+        let displayText = '0.0';
+        let colorClass = 'eval-val-neutral';
+
+        if (customLabel) {
+            displayText = customLabel;
+            colorClass = signedScore >= 0 ? 'eval-val-white' : 'eval-val-black';
+        } else {
+            const absVal = Math.abs(signedScore);
+            displayText = absVal < 0.05 ? '0.0' : absVal.toFixed(1);
+
+            if (absVal < 0.05) {
+                colorClass = 'eval-val-neutral';
+            } else if (signedScore > 0) {
+                colorClass = 'eval-val-white';
+            } else {
+                colorClass = 'eval-val-black';
+            }
+        }
+
+        const cornerEl = document.getElementById('cornerEvalBadge');
+        const pillEl = document.getElementById('feedbackEvalPill');
+
+        cornerEl.innerText = displayText;
+        cornerEl.className = `board-eval-corner ${colorClass}`;
+
+        pillEl.innerText = displayText;
+        pillEl.className = `feedback-eval-pill ${colorClass}`;
     }
 
-    function setFeedbackContent(titleText, reasonText, evalStr) {
+    function setFeedbackContent(titleText, reasonText) {
         document.getElementById('feedbackMoveTitle').innerHTML = titleText;
         document.getElementById('feedbackReason').innerHTML = reasonText;
-        if (evalStr) {
-            setEvalDisplay(evalStr);
+    }
+
+    // حساب تقييم فوري مستمر كلما تغيرت الرقعة أو الدور
+    function updateLiveEvaluation() {
+        if (isEditMode) return;
+
+        if (game.in_checkmate()) {
+            const winnerIsWhite = game.turn() === 'b';
+            applyColoredEval(winnerIsWhite ? 99 : -99, 'مات');
+            return;
+        }
+
+        if (game.in_draw()) {
+            applyColoredEval(0, '0.0');
+            return;
+        }
+
+        // تقييم مبدئي سريع بالقطع والوسط ليظهر فوراً دون تأخير
+        const pieceValues = { p: 1, n: 3, b: 3.1, r: 5, q: 9, k: 0 };
+        const centerSquares = ['d4', 'd5', 'e4', 'e5'];
+        let quickScore = 0;
+        const boardArr = game.board();
+        const files = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+
+        for (let r = 0; r < 8; r++) {
+            for (let c = 0; c < 8; c++) {
+                const sqPiece = boardArr[r][c];
+                if (!sqPiece) continue;
+                const val = pieceValues[sqPiece.type] || 0;
+                const sqName = files[c] + (8 - r);
+                const centerBonus = centerSquares.includes(sqName) ? 0.25 : 0;
+                const totalPiece = val + centerBonus;
+                quickScore += sqPiece.color === 'w' ? totalPiece : -totalPiece;
+            }
+        }
+
+        applyColoredEval(quickScore);
+
+        // ثم نحدث التقييم بدقة Stockfish للوضعية الحالية في الخلفية
+        if (isEngineReady && stockfish) {
+            liveEvalSeq++;
+            const currentLiveId = liveEvalSeq;
+            isLiveEvaluating = true;
+            stockfish.postMessage('stop');
+            stockfish.postMessage('setoption name UCI_LimitStrength value false');
+            stockfish.postMessage('setoption name Skill Level value 20');
+            stockfish.postMessage(`position fen ${game.fen()}`);
+            stockfish.postMessage(`go depth 8 movetime 90`);
+            activeAnalysis = {
+                type: 'live',
+                id: currentLiveId,
+                turn: game.turn(),
+                signedScore: quickScore,
+                label: null
+            };
         }
     }
 
@@ -692,7 +785,7 @@
                 stockfish.postMessage('uci');
             })
             .catch(() => {
-                setFeedbackContent('تنبيه', 'تعذر تحميل محرك Stockfish. تأكد من اتصال الإنترنت.', null);
+                setFeedbackContent('تنبيه', 'تعذر تحميل محرك Stockfish. تأكد من اتصال الإنترنت.');
             });
     }
 
@@ -729,6 +822,7 @@
             stockfish.postMessage('setoption name Hash value 16');
             updateRatingSummary();
             updateTurnUI();
+            updateLiveEvaluation();
             return;
         }
 
@@ -739,28 +833,40 @@
             if (match) {
                 let cp = parseInt(match[1], 10) / 100;
                 if (activeAnalysis.turn === 'b') cp = -cp;
-                const formatted = (cp > 0 ? '+' : '') + cp.toFixed(1);
-                activeAnalysis.evalText = formatted;
-                setEvalDisplay(formatted);
+                activeAnalysis.signedScore = cp;
+                activeAnalysis.label = null;
+                applyColoredEval(cp);
             }
         } else if (line.includes('score mate ')) {
             const match = line.match(/score mate (-?\d+)/);
             if (match) {
-                const mateNum = Math.abs(parseInt(match[1], 10));
-                const text = `مات ${mateNum}`;
-                activeAnalysis.evalText = text;
-                setEvalDisplay(text);
+                const rawMate = parseInt(match[1], 10);
+                const mateNum = Math.abs(rawMate);
+                const whiteWinning = (activeAnalysis.turn === 'w' && rawMate > 0) || (activeAnalysis.turn === 'b' && rawMate < 0);
+                activeAnalysis.signedScore = whiteWinning ? 99 : -99;
+                activeAnalysis.label = `مات ${mateNum}`;
+                applyColoredEval(activeAnalysis.signedScore, activeAnalysis.label);
             }
         }
 
         if (line.startsWith('bestmove')) {
             const task = activeAnalysis;
+            isLiveEvaluating = false;
+
+            if (task.type === 'live') {
+                if (task.id === liveEvalSeq) {
+                    activeAnalysis = null;
+                    applyColoredEval(task.signedScore, task.label);
+                }
+                return;
+            }
+
             if (task.id !== requestSeq) return;
             activeAnalysis = null;
 
             const bestMoveStr = line.split(' ')[1];
             if (!bestMoveStr || bestMoveStr === '(none)') {
-                setFeedbackContent('لا توجد نقلة', 'لا توجد نقلة قانونية متاحة في هذا الموقف.', null);
+                setFeedbackContent('لا توجد نقلة', 'لا توجد نقلة قانونية متاحة في هذا الموقف.');
                 return;
             }
 
@@ -769,21 +875,21 @@
             const to = chosenMove.substring(2, 4);
             const promotion = chosenMove.length > 4 ? chosenMove.substring(4, 5) : 'q';
 
-            showMoveSuggestion(task.fen, from, to, promotion, task.turn, task.evalText, task.cfg);
+            showMoveSuggestion(task.fen, from, to, promotion, task.turn, task.signedScore, task.label, task.cfg);
         }
     }
 
     function suggestForCurrentTurn() {
         if (isEditMode) {
-            setFeedbackContent('وضع رسم الرقعة نشط', 'أنهِ رسم الرقعة أولاً بالضغط على "تثبيت الرقعة".', null);
+            setFeedbackContent('وضع رسم الرقعة نشط', 'أنهِ رسم الرقعة أولاً بالضغط على "تثبيت الرقعة".');
             return;
         }
         if (!isEngineReady) {
-            setFeedbackContent('جاري التجهيز...', 'انتظر لحظة حتى يكتمل تحميل محرك التحليل.', null);
+            setFeedbackContent('جاري التجهيز...', 'انتظر لحظة حتى يكتمل تحميل محرك التحليل.');
             return;
         }
         if (game.game_over()) {
-            setFeedbackContent('انتهت المباراة', 'ابدأ مباراة جديدة أو عدّل الرقعة لطلب اقتراح.', null);
+            setFeedbackContent('انتهت المباراة', 'ابدأ مباراة جديدة أو عدّل الرقعة لطلب اقتراح.');
             return;
         }
 
@@ -795,16 +901,17 @@
 
         setFeedbackContent(
             `تحليل للطرف (${turnAr})...`,
-            `جاري حساب النقلة بمستوى ${currentMode.toUpperCase()} ${cfg.elo}.`,
-            null
+            `جاري حساب النقلة بمستوى ${currentMode.toUpperCase()} ${cfg.elo}.`
         );
 
         activeAnalysis = {
+            type: 'suggest',
             id: currentId,
             fen: game.fen(),
             turn,
             cfg,
-            evalText: document.getElementById('feedbackEvalPill').innerText.replace('التقييم: ', '') || '0.0'
+            signedScore: 0,
+            label: document.getElementById('cornerEvalBadge').innerText
         };
 
         stockfish.postMessage('stop');
@@ -820,9 +927,10 @@
         stockfish.postMessage(`go depth ${cfg.depth} movetime ${cfg.moveTime}`);
     }
 
-    function showMoveSuggestion(fen, from, to, promotion, turn, evalText, cfg) {
+    function showMoveSuggestion(fen, from, to, promotion, turn, signedScore, label, cfg) {
         const arrowColor = turn === 'w' ? '#3692e7' : '#e09f3e';
         drawArrow(from, to, arrowColor);
+        applyColoredEval(signedScore, label);
 
         const tempGame = new Chess(fen);
         const moveObj = tempGame.move({ from, to, promotion });
@@ -843,14 +951,10 @@
 
         setFeedbackContent(
             `اقتراح لـ (${turnAr}) [${currentMode.toUpperCase()} ${cfg.elo}]: ${moveDesc}`,
-            `<b>السبب:</b> ${reason}`,
-            evalText || '0.0'
+            `<b>السبب:</b> ${reason}`
         );
     }
 
-    // ==========================================================
-    // النقل بالنقر فقط (Tap / Click to Move) بدون سحب يحرك الشاشة
-    // ==========================================================
     function clearSelectionHighlights() {
         selectedSquare = null;
         $('#myBoard .square-55d63').removeClass('highlight-selected highlight-legal');
@@ -883,7 +987,6 @@
         const turn = game.turn();
         const piece = game.get(sq);
 
-        // إذا كان هناك مربع محدد مسبقاً، نحاول تنفيذ النقلة إلى المربع المنقور عليه
         if (selectedSquare) {
             if (selectedSquare === sq) {
                 clearSelectionHighlights();
@@ -905,11 +1008,11 @@
                 updateMovesLog();
                 syncTurnSelect();
                 updateTurnUI();
+                updateLiveEvaluation();
                 return;
             }
         }
 
-        // إذا نقر على قطعة تابعة للطرف صاحب الدور الحالي، نحددها ونبرز نقلاتها القانونية
         if (piece && piece.color === turn) {
             selectedSquare = sq;
             highlightLegalTargetsFrom(sq);
@@ -918,9 +1021,6 @@
         }
     }
 
-    // ==========================================================
-    // وضع رسم الرقعة المخصصة
-    // ==========================================================
     function buildPiecePalette() {
         const palette = document.getElementById('piecePalette');
         palette.innerHTML = '';
@@ -963,8 +1063,7 @@
         if (isEditMode) {
             setFeedbackContent(
                 'وضع رسم الرقعة نشط',
-                'اختر قطعة من الأسفل ثم انقر على أي مربع لوضعها أو إزالتها.',
-                null
+                'اختر قطعة من الأسفل ثم انقر على أي مربع لوضعها أو إزالتها.'
             );
         } else {
             finishBoardSetup();
@@ -986,8 +1085,7 @@
         if (!testGame.load(fullFen)) {
             setFeedbackContent(
                 'وضعية غير مكتملة',
-                'تأكد من وجود ملك أبيض وملك أسود على الرقعة وأن الوضعية قانونية لبدء التحليل.',
-                null
+                'تأكد من وجود ملك أبيض وملك أسود على الرقعة وأن الوضعية قانونية لبدء التحليل.'
             );
             return;
         }
@@ -1001,10 +1099,10 @@
         clearArrow();
         updateMovesLog();
         updateTurnUI();
+        updateLiveEvaluation();
         setFeedbackContent(
             'تم تثبيت الرقعة المخصصة',
-            'انقر على القطع للتحريك أو اضغط "اقتراح النقلة" للحصول على اقتراح فوري.',
-            null
+            'انقر على القطع للتحريك أو اضغط "اقتراح النقلة" للحصول على اقتراح فوري.'
         );
     }
 
@@ -1036,6 +1134,7 @@
                 game = nextGame;
                 clearArrow();
                 updateTurnUI();
+                updateLiveEvaluation();
             }
         }
     }
@@ -1168,6 +1267,7 @@
         updateMovesLog();
         syncTurnSelect();
         updateTurnUI();
+        updateLiveEvaluation();
     }
 
     function resetToStart() {
@@ -1179,21 +1279,20 @@
         board.position('start', false);
         clearArrow();
         $('#myBoard .square-55d63').removeClass('highlight-last');
-        setEvalDisplay('0.0');
+        applyColoredEval(0);
         setFeedbackContent(
             'بانتظار طلب الاقتراح',
-            'انقر على القطعة ثم انقر على المربع للتحريك، أو اضغط "اقتراح النقلة" لعرض النقلة والسبب والتقييم هنا.',
-            '0.0'
+            'انقر على القطعة ثم انقر على المربع للتحريك، أو اضغط "اقتراح النقلة" لعرض النقلة والسبب والتقييم هنا.'
         );
         updateMovesLog();
         syncTurnSelect();
         updateTurnUI();
+        updateLiveEvaluation();
     }
 
     window.onload = function() {
         buildPiecePalette();
 
-        // draggable: false ليعتمد التحريك بالكامل على النقر دون تحريك الشاشة
         board = Chessboard('myBoard', {
             draggable: false,
             position: 'start',
@@ -1210,6 +1309,7 @@
         updateRatingSummary();
         syncTurnSelect();
         updateTurnUI();
+        updateLiveEvaluation();
         initStockfish();
     };
 </script>
