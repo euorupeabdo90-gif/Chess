@@ -140,6 +140,11 @@
             z-index: 10;
         }
 
+        .under-board-actions {
+            width: 100%;
+            margin-top: 10px;
+        }
+
         .editor-panel {
             width: 100%;
             background: var(--bg-panel);
@@ -380,7 +385,6 @@
             font-size: 0.92rem;
             line-height: 1.5;
             color: #ececec;
-            margin-bottom: 10px;
         }
 
         .moves-log {
@@ -416,6 +420,10 @@
             <div class="board-wrapper" id="boardWrapper">
                 <div id="myBoard"></div>
                 <canvas id="arrowCanvas"></canvas>
+            </div>
+
+            <div class="under-board-actions">
+                <button type="button" class="btn btn-coach" id="suggestBtn" onclick="suggestForCurrentTurn()">💡 اقتراح النقلة</button>
             </div>
 
             <div class="editor-panel" id="editorPanel">
@@ -472,13 +480,11 @@
 
             <div class="coach-box">
                 <div class="coach-header">
-                    <span class="coach-title">🧠 اقتراح النقلة</span>
+                    <span class="coach-title">🧠 تفاصيل اقتراح النقلة</span>
                     <span class="eval-badge" id="evalBadge">0.0</span>
                 </div>
 
-                <div id="coachText">اضغط على زر "اقتراح النقلة" ليقترح لك أفضل نقلة للطرف الذي عليه الدور حالياً.</div>
-
-                <button type="button" class="btn btn-coach" id="suggestBtn" onclick="suggestForCurrentTurn()">💡 اقتراح النقلة</button>
+                <div id="coachText">اضغط على زر "اقتراح النقلة" تحت الرقعة ليقترح لك أفضل نقلة للطرف الذي عليه الدور حالياً.</div>
             </div>
 
             <div class="card">
@@ -492,7 +498,34 @@
     </div>
 
 <script>
-    const PIECE_IMG_URL = 'https://chessboardjs.com/img/chesspieces/wikipedia/{piece}.png';
+    const WIKI_PIECE_BASE = 'https://chessboardjs.com/img/chesspieces/wikipedia/{piece}.png';
+
+    // رسم تاج الملك بدون صليب لكل من الملك الأبيض والملك الأسود
+    function createCrownKingDataUri(isWhite) {
+        const fill = isWhite ? '#ffffff' : '#2b2b2b';
+        const stroke = isWhite ? '#1b1a17' : '#d8d6d0';
+        const svg = `
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 45 45">
+            <g fill="${fill}" stroke="${stroke}" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round">
+                <circle cx="22.5" cy="9.5" r="2.3"/>
+                <circle cx="11.5" cy="14" r="2"/>
+                <circle cx="33.5" cy="14" r="2"/>
+                <path d="M10 33 L11.5 16 L17.5 23 L22.5 12 L27.5 23 L33.5 16 L35 33 Z"/>
+                <rect x="9.5" y="33" width="26" height="4.5" rx="1.5"/>
+                <line x1="12" y1="30.5" x2="33" y2="30.5" stroke-width="1.2"/>
+            </g>
+        </svg>`;
+        return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg.trim());
+    }
+
+    const CUSTOM_PIECE_IMAGES = {
+        wK: createCrownKingDataUri(true),
+        bK: createCrownKingDataUri(false)
+    };
+
+    function getPieceImageSrc(pieceCode) {
+        return CUSTOM_PIECE_IMAGES[pieceCode] || WIKI_PIECE_BASE.replace('{piece}', pieceCode);
+    }
 
     const pieceNames = {
         'p': 'البيدق',
@@ -513,7 +546,7 @@
     let stockfish = null;
     let isEngineReady = false;
 
-    let currentMode = 'blitz'; // 'blitz' أو 'rapid'
+    let currentMode = 'blitz';
     let isEditMode = false;
     let selectedTool = null;
 
@@ -526,24 +559,17 @@
         return Math.max(100, Math.min(3200, raw));
     }
 
-    // معادلة مستمرة لكل رقم (+1) بحيث لا يتساوى مثلاً 600 و700 ولا أي رقمين مختلفين
     function getContinuousStrength(elo, mode) {
-        // نسبة متصلة من 0.0 عند 100 إلى 1.0 عند 3200
         const ratio = (elo - 100) / 3100;
-
-        // في Rapid تكون القوة الفعلية والعمق والوقت أعلى قليلاً من Blitz لنفس الرقم
         const modeBonus = mode === 'rapid' ? 0.06 : 0;
         const effectiveRatio = Math.max(0, Math.min(1, ratio + modeBonus));
 
-        // للإعدادات الرسمية في Stockfish فوق 1320 نمرر الرقم مباشرة مع مراعاة فرق الطور
         const useUciElo = elo >= 1320;
         const adjustedUciElo = Math.max(1320, Math.min(3190, elo + (mode === 'rapid' ? 25 : 0)));
 
-        // Skill Level مستمر بدقة عشرية ثم تقريب لأقرب خطوة دقيقة من 0 إلى 20
         const exactSkill = ratio * 20;
         const skillLevel = Math.max(0, Math.min(20, Math.round(exactSkill)));
 
-        // عمق البحث وزمن التفكير يتصاعدان بسلاسة مع كل +1
         const baseDepth = mode === 'blitz' ? 3 : 4;
         const maxDepthSpan = mode === 'blitz' ? 8 : 10;
         const depth = Math.max(2, Math.min(14, Math.round(baseDepth + effectiveRatio * maxDepthSpan)));
@@ -552,7 +578,6 @@
         const spanTime = mode === 'blitz' ? 245 : 370;
         const moveTime = Math.round(baseTime + effectiveRatio * spanTime);
 
-        // مؤشر قوة تفضيل أفضل نقلة (0.0 إلى 1.0) لتمييز كل رقم عن الذي يليه
         const selectionPrecision = Math.max(0.15, Math.min(1.0, 0.25 + effectiveRatio * 0.75));
 
         return {
@@ -608,7 +633,6 @@
             });
     }
 
-    // اختيار نقلة منطقية متدرجة القوة حسب الرقم دون أخطاء عشوائية غبية
     function refineMoveByPrecision(fen, bestUciMove, precision) {
         if (precision >= 0.92) return bestUciMove;
 
@@ -616,7 +640,6 @@
         const moves = temp.moves({ verbose: true });
         if (moves.length <= 1) return bestUciMove;
 
-        // نعطي نقاطاً منطقية للنقلات القانونية (أسر، كش، انتشار، وسط) دون رمي قطع عشوائياً
         const pieceVal = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
         const scored = moves.map(m => {
             let s = 0;
@@ -629,7 +652,6 @@
 
         scored.sort((a, b) => b.score - a.score);
 
-        // كلما كانت الدقة أقل (تصنيف منخفض) نختار من مرتبة أوسع قليلاً، وكلما زاد الرقم نقترب من الأفضل
         const maxIndex = Math.max(1, Math.floor((1 - precision) * Math.min(scored.length, 6)));
         const chosenIndex = Math.floor(Math.random() * maxIndex);
         const picked = scored[chosenIndex] ? scored[chosenIndex].move : null;
@@ -793,7 +815,6 @@
         }
     }
 
-    // وضع رسم الرقعة المخصصة
     function buildPiecePalette() {
         const palette = document.getElementById('piecePalette');
         palette.innerHTML = '';
@@ -803,7 +824,7 @@
             btn.className = 'piece-btn';
             btn.dataset.piece = code;
             const img = document.createElement('img');
-            img.src = PIECE_IMG_URL.replace('{piece}', code);
+            img.src = getPieceImageSrc(code);
             img.alt = code;
             btn.appendChild(img);
             btn.onclick = () => selectTool(code);
@@ -1048,7 +1069,7 @@
         $('#myBoard .square-55d63').removeClass('highlight-last');
         document.getElementById('evalBadge').innerText = '0.0';
         document.getElementById('coachText').innerText =
-            'اضغط على زر "اقتراح النقلة" ليقترح لك أفضل نقلة للطرف الذي عليه الدور حالياً.';
+            'اضغط على زر "اقتراح النقلة" تحت الرقعة ليقترح لك أفضل نقلة للطرف الذي عليه الدور حالياً.';
         updateMovesLog();
         syncTurnSelect();
         updateTurnUI();
@@ -1060,7 +1081,7 @@
         board = Chessboard('myBoard', {
             draggable: true,
             position: 'start',
-            pieceTheme: PIECE_IMG_URL,
+            pieceTheme: getPieceImageSrc,
             onDragStart: onDragStart,
             onDrop: onDrop,
             onSnapEnd: onSnapEnd
