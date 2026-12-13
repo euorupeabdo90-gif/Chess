@@ -110,7 +110,7 @@ button.live-on{background:#b91c1c;color:#fff;border-color:#b91c1c;font-weight:70
 <div id="emsg"></div>
 </div>
 <script>
-var g=new Chess(),sel=null,hint=null,liveMode=false,lastEval=0;
+var g=new Chess(),sel=null,hint=null,liveMode=false,jobSeq=0,lastWhiteScore=0;
 var G={k:"♚",q:"♛",r:"♜",b:"♝",n:"♞",p:"♟\uFE0E"},V={p:100,n:320,b:330,r:500,q:900,k:0};
 var B=document.getElementById("board"),M=document.getElementById("msg-txt"),EBADGE=document.getElementById("eval-box"),AR=document.getElementById("arrow"),LIVE_BTN=document.getElementById("live");
 function flip(){return document.getElementById("color").value==="b"}
@@ -192,37 +192,91 @@ var ms=g.rm();if(!ms.length)return chk?-30000+pl:0;
 ord(ms);
 for(var k=0;k<ms.length;k++){var mm=ms[k],rd=(k>=3&&d>=3&&!chk&&!(mm.cap||(mm.raw&&mm.raw.cap))&&!mm.pr)?1:0;g.move(mm);var s;if(rd){s=-nn(d-1-rd,-a-1,-a,pl+1);if(s>a&&!stop)s=-nn(d-1,-b,-a,pl+1)}else s=-nn(d-1,-b,-a,pl+1);g.undo();if(stop)return 0;if(s>a){a=s;if(a>=b)break}}
 return a}
+function getCfg(cfgIn){
+var L=+document.getElementById('lvl').value;
+return cfgIn||{1:[1,0,8],2:[2,0,8],3:[3,300,0],4:[12,120,0],5:[12,180,0],6:[12,250,0],7:[12,350,0],8:[12,450,0],9:[12,570,0],10:[12,700,0],11:[14,1500,0],12:[14,2500,0],13:[14,4000,0],14:[14,6000,0],15:[14,10000,0]}[L];
+}
 function suggest(cfgIn){
-var L=+document.getElementById('lvl').value,ms=g.moves();if(!ms.length)return null;
-var C=cfgIn||{1:[1,0,8],2:[2,0,8],3:[3,300,0],4:[12,120,0],5:[12,180,0],6:[12,250,0],7:[12,350,0],8:[12,450,0],9:[12,570,0],10:[12,700,0],11:[14,1500,0],12:[14,2500,0],13:[14,4000,0],14:[14,6000,0],15:[14,10000,0]}[L];
+var ms=g.moves();if(!ms.length)return null;
+var C=getCfg(cfgIn);
 ord(ms);TL=0;stop=false;var best=ms[0],bs=-1e9;
-if(!C[1]){ms.forEach(function(m){g.move(m);var s=-nn(C[0]-1,-1e6,1e6,1)+Math.random()*C[2];g.undo();if(s>bs){bs=s;best=m}});lastEval=bs;return best}
+if(!C[1]){ms.forEach(function(m){g.move(m);var s=-nn(C[0]-1,-1e6,1e6,1)+Math.random()*C[2];g.undo();if(s>bs){bs=s;best=m}});lastWhiteScore=(g.turn()==='w'?1:-1)*bs;return best}
 TL=Date.now()+C[1];
 for(var d=1;d<=C[0];d++){var a=-1e6,cb=null;
 for(var k=0;k<ms.length;k++){var m=ms[k];g.move(m);var s=-nn(d-1,-1e6,-a,1);g.undo();if(stop)break;m.o=s;if(!cb||s>a){a=s;cb=m}}
 if(stop)break;best=cb;bs=a;DR=d;ms.sort(function(x,y){return y.o-x.o});if(a>29000)break}
-lastEval=bs;return best}/*END*/
-function formatEval(score){
- if(Math.abs(score)>25000)return score>0?"+M":"-M";
- var val=score/100;
+lastWhiteScore=(g.turn()==='w'?1:-1)*bs;return best}/*END*/
+function formatEval(whiteScore){
+ if(Math.abs(whiteScore)>25000)return whiteScore>0?"+M":"-M";
+ var val=whiteScore/100;
  return (val>=0?"+":"")+val.toFixed(1);
 }
-function runSuggest(){
- if(g.game_over()){hint=null;drawArrow();return}
- var m=suggest();
+function renderSuggestion(m,depthReached,maxDepth,isFinal){
  if(!m)return;
  hint=m;
  var sanMove=g.san(m);
- EBADGE.textContent=formatEval(lastEval);
- M.textContent=(liveMode?"مباشر • ":"")+"العب: "+sanMove+" ("+m.from+" ← "+m.to+")";
+ EBADGE.textContent=formatEval(lastWhiteScore);
+ var tag=liveMode?(isFinal?"مباشر • ":"تحليل • عمق "+depthReached+"/"+maxDepth+" • "):"";
+ M.textContent=tag+"العب: "+sanMove+" ("+m.from+" ← "+m.to+")";
  draw();
+}
+function startAnalysis(cfgIn){
+ var seq=++jobSeq;
+ if(g.game_over()){hint=null;drawArrow();return}
+ var ms=g.moves();
+ if(!ms.length)return;
+ var C=getCfg(cfgIn);
+ ord(ms);
+ var turnSign=(g.turn()==='w'?1:-1);
+ if(!C[1]){
+  var best=ms[0],bs=-1e9;
+  ms.forEach(function(m){g.move(m);var s=-nn(C[0]-1,-1e6,1e6,1)+Math.random()*C[2];g.undo();if(s>bs){bs=s;best=m}});
+  if(seq!==jobSeq)return;
+  lastWhiteScore=turnSign*bs;
+  renderSuggestion(best,C[0],C[0],true);
+  return;
+ }
+ var best=ms[0],bs=-1e9,d=1,deadline=Date.now()+C[1];
+ function stepDepth(){
+  if(seq!==jobSeq)return;
+  if(d>C[0]||Date.now()>=deadline){
+   renderSuggestion(best,Math.max(1,d-1),C[0],true);
+   return;
+  }
+  stop=false;
+  TL=deadline;
+  var a=-1e6,cb=null,completed=true;
+  for(var k=0;k<ms.length;k++){
+   var m=ms[k];
+   g.move(m);
+   var s=-nn(d-1,-1e6,-a,1);
+   g.undo();
+   if(stop||Date.now()>=deadline){completed=false;break}
+   m.o=s;
+   if(!cb||s>a){a=s;cb=m}
+  }
+  if(seq!==jobSeq)return;
+  if(cb&&(completed||d===1)){
+   best=cb;
+   bs=a;
+   DR=d;
+   lastWhiteScore=turnSign*bs;
+   ms.sort(function(x,y){return y.o-x.o});
+   renderSuggestion(best,d,C[0],d===C[0]||a>29000);
+  }
+  if(!completed||a>29000||d>=C[0])return;
+  d++;
+  setTimeout(stepDepth,0);
+ }
+ renderSuggestion(best,0,C[0],false);
+ setTimeout(stepDepth,0);
 }
 function afterMove(){
  if(g.game_over())return;
  if(botOn()){
   botMove();
  }else if(liveMode){
-  runSuggest();
+  startAnalysis();
  }
 }
 function setLive(on){
@@ -231,8 +285,9 @@ function setLive(on){
  LIVE_BTN.className=on?"main live-on":"main";
  if(on){
   status();
-  runSuggest();
+  startAnalysis();
  }else{
+  jobSeq++;
   hint=null;
   draw();
   status();
@@ -241,11 +296,11 @@ function setLive(on){
 LIVE_BTN.onclick=function(){setLive(!liveMode)};
 document.getElementById("sug").onclick=function(){
  if(g.game_over())return;
- runSuggest();
+ startAnalysis();
 };
-document.getElementById("undo").onclick=function(){g.undo();sel=null;hint=null;status();draw();if(liveMode)runSuggest()};
-document.getElementById("new").onclick=function(){g.reset();sel=null;hint=null;status();draw();botMove();if(liveMode&&!botOn())runSuggest()};
-document.getElementById("color").onchange=function(){draw();eDraw();if(liveMode&&!botOn())runSuggest()};
+document.getElementById("undo").onclick=function(){g.undo();sel=null;hint=null;status();draw();if(liveMode)startAnalysis()};
+document.getElementById("new").onclick=function(){g.reset();sel=null;hint=null;status();draw();botMove();if(liveMode&&!botOn())startAnalysis()};
+document.getElementById("color").onchange=function(){draw();eDraw();if(liveMode&&!botOn())startAnalysis()};
 var EB,pk=null;
 function eInit(std){var t=new Chess();EB=t.board().map(function(r){return r.map(function(p){return std&&p?{type:p.type,color:p.color}:null})})}
 function eDraw(){var E=document.getElementById('eb');E.innerHTML='';for(var a=0;a<8;a++)for(var c=0;c<8;c++){var i=flip()?7-a:a,j=flip()?7-c:c,p=EB[i][j],d=document.createElement('div');d.className='sq '+((i+j)%2?'d':'l');if(p){d.textContent=G[p.type];d.classList.add(p.color=='w'?'w':'b')}
@@ -260,9 +315,9 @@ function botMove(){
  var m=suggest(EL[+document.getElementById('elo').value]);
  if(m)g.move(m);
  sel=null;hint=null;status();draw();
- if(liveMode)runSuggest();
+ if(liveMode)startAnalysis();
 }
-function newG(){g.reset();sel=null;hint=null;draw();status();botMove();if(liveMode&&!botOn())runSuggest()}
+function newG(){g.reset();sel=null;hint=null;draw();status();botMove();if(liveMode&&!botOn())startAnalysis()}
 document.getElementById('mode').onchange=function(){var b=botOn();document.getElementById('elo').hidden=!b;document.getElementById('lvl').hidden=b;if(b)setLive(false);newG()};
 document.getElementById('elo').onchange=newG;
 document.getElementById('color').addEventListener('change',function(){if(botOn())newG()});
@@ -270,7 +325,7 @@ document.getElementById('color').addEventListener('change',function(){if(botOn()
 function tab(n){document.getElementById('play').hidden=n!=1;document.getElementById('ed').hidden=n!=2;document.getElementById('t1').className=n==1?'on':'';document.getElementById('t2').className=n==2?'on':'';if(n==2){eDraw();pDraw()}}
 document.getElementById('t1').onclick=function(){tab(1)};document.getElementById('t2').onclick=function(){tab(2)};
 document.getElementById('clr').onclick=function(){eInit(0);eDraw()};document.getElementById('std').onclick=function(){eInit(1);eDraw()};
-document.getElementById('go').onclick=function(){var b=EB.map(function(r){return r.map(function(p){return p?{type:p.type,color:p.color}:null})});var res=g.setPos(b,document.getElementById('side').value);if(res){document.getElementById('emsg').textContent=res;return}sel=null;hint=null;tab(1);draw();status();if(liveMode)runSuggest()};
+document.getElementById('go').onclick=function(){var b=EB.map(function(r){return r.map(function(p){return p?{type:p.type,color:p.color}:null})});var res=g.setPos(b,document.getElementById('side').value);if(res){document.getElementById('emsg').textContent=res;return}sel=null;hint=null;tab(1);draw();status();if(liveMode)startAnalysis()};
 eInit(0);
 draw();
 </script>
