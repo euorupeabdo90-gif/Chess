@@ -36,7 +36,7 @@ if(m.k){if(m.tj==6){b[m.ti][7]=b[m.ti][5];b[m.ti][5]=null}else{b[m.ti][0]=b[m.ti
 S.c=u.c;S.ep=u.ep;S.k.w=u.kw;S.k.b=u.kb;S.t=opp(S.t)}
 function legal(){var t=S.t,o=opp(t);return gen(t).filter(function(m){make(m);var ok=!att(S.k[t][0],S.k[t][1],o);unmake();return ok})}
 g.moves=function(o){var r=legal();if(o&&o.square){var i=8-o.square[1],j=o.square.charCodeAt(0)-97;r=r.filter(function(m){return m.fi==i&&m.fj==j})}return r.map(function(m){return{from:sn(m.fi,m.fj),to:sn(m.ti,m.tj),captured:m.cap?m.cap.type:undefined,raw:m}})};
-g.move=function(x){var m=x.raw||(x.fi!==undefined?x:null);if(!m){var r=legal();for(var k=0;k<r.length;k++)if(sn(r[k].fi,r[k].fj)==x.from&&sn(r[k].ti,r[k].tj)==x.to){m=r[k];break}}if(!m)return null;make(m);var h={from:sn(m.fi,m.fj),to:sn(m.ti,m.tj)};S.h.push(h);return h};
+g.move=function(x){var m=x.raw||(x.fi!==undefined?x:null);if(!m){var r=legal();for(var k=0;k<r.length;k++)if(sn(r[k].fi,r[k].fj)==x.from&&sn(r[k].ti,r[k].tj)==x.to){m=r[k];break}}if(!m)return null;make(m);var h={from:sn(m.fi,m.fj),to:sn(m.ti,m.tj),raw:m};S.h.push(h);return h};
 g.rm=legal;g.nul=function(){(S.nl=S.nl||[]).push(S.ep);S.ep=null;S.t=opp(S.t)};g.unul=function(){S.t=opp(S.t);S.ep=S.nl.pop()};g.np=function(){var t=S.t,i,j,p;for(i=0;i<8;i++)for(j=0;j<8;j++){p=b[i][j];if(p&&p.color==t&&p.type!='p'&&p.type!='k')return true}return false};g.undo=function(){if(S.st.length){unmake();S.h.pop()}};
 g.turn=function(){return S.t};g.board=function(){return S.b};
 g.get=function(n){return S.b[8-n[1]][n.charCodeAt(0)-97]};
@@ -44,7 +44,7 @@ g.history=function(){return S.h.slice()};g.reset=init;
 g.in_check=function(){var t=S.t;return att(S.k[t][0],S.k[t][1],opp(t))};
 g.in_checkmate=function(){return g.in_check()&&!legal().length};
 g.game_over=function(){return !legal().length};
-g.san=function(x){var m=x.raw,s;if(m.k)s=m.tj==6?'O-O':'O-O-O';else{s=m.p.type=='p'?(m.cap?'abcdefgh'[m.fj]:''):m.p.type.toUpperCase();if(m.cap)s+='x';s+=sn(m.ti,m.tj);if(m.pr)s+='=Q'}make(m);if(g.in_check())s+=legal().length?'+':'#';unmake();return s};
+g.san=function(x){var m=(x&&x.raw)?x.raw:x,s;if(!m||!m.p)return '';if(m.k)s=m.tj==6?'O-O':'O-O-O';else{s=m.p.type=='p'?(m.cap?'abcdefgh'[m.fj]:''):m.p.type.toUpperCase();if(m.cap)s+='x';s+=sn(m.ti,m.tj);if(m.pr)s+='=Q'}make(m);if(g.in_check())s+=legal().length?'+':'#';unmake();return s};
 g.setPos=function(b,t){var kk={w:[],b:[]},i,j,p,old=S;for(i=0;i<8;i++)for(j=0;j<8;j++){p=b[i][j];if(!p)continue;if(p.type=='k')kk[p.color].push([i,j]);if(p.type=='p'&&(i==0||i==7))return 'البيادق ما تكون في الصف الأول أو الأخير'}
 if(kk.w.length!=1||kk.b.length!=1)return 'لازم ملك واحد بالضبط لكل لون';
 var c={K:0,Q:0,k:0,q:0};function r(i,j,t,ty){var p=b[i][j];return !!p&&p.type==ty&&p.color==t}
@@ -167,20 +167,6 @@ function status(){
  else if(g.game_over())M.textContent="تعادل";
  else M.textContent="الدور على "+(g.turn()==="w"?"الأبيض":"الأسود")+(g.in_check()?" (كش)":"");
 }
-function ev(){var s=0;g.board().forEach(function(r,i){r.forEach(function(p,j){if(!p)return;
- var v=V[p.type]+((7-Math.abs(7-2*i))+(7-Math.abs(7-2*j)))*(p.type==="p"||p.type==="n"?3:1);
- s+=p.color==="w"?v:-v})});return s}
-function nm(d,a,b){
- if(g.in_checkmate())return -99999-d;
- if(d===0||g.game_over())return g.game_over()?0:(g.turn()==="w"?1:-1)*ev();
- var ms=g.moves({verbose:true});
- ms.sort(function(x,y){return (y.captured?1:0)-(x.captured?1:0)});
- for(var k=0;k<ms.length;k++){
-  g.move(ms[k]);var s=-nm(d-1,-b,-a);g.undo();
-  if(s>a)a=s;if(a>=b)break;
- }
- return a;
-}
 /*ENG*/var NC=0,TL=0,stop=false,DR=0;
 function ev2(){var b=g.board(),s=0,mat=0,i,j,p;
 for(i=0;i<8;i++)for(j=0;j<8;j++){p=b[i][j];if(p&&p.type!='p'&&p.type!='k')mat+=V[p.type]}
@@ -218,7 +204,7 @@ if(stop)break;best=cb;bs=a;DR=d;ms.sort(function(x,y){return y.o-x.o});if(a>2900
 lastEval=bs;return best}/*END*/
 function formatEval(score){
  if(Math.abs(score)>25000)return score>0?"+M":"-M";
- var val=(g.turn()==="w"?score:-score)/100;
+ var val=score/100;
  return (val>=0?"+":"")+val.toFixed(1);
 }
 function runSuggest(){
